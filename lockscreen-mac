@@ -13,8 +13,8 @@ case "${1:-}" in
     F="${2:-}"
     if [ -z "$F" ]; then
       F=$(mktemp -d)/cosmic-greeter-mac
-      curl -fL -o "$F" "https://github.com/$REPO/raw/main/dist/cosmic-greeter-mac"
-      curl -fsL "https://github.com/$REPO/raw/main/dist/cosmic-greeter-mac.sha256" | awk '{print $1"  '"$F"'"}' | sha256sum -c --quiet \
+      curl -fL --retry 3 --connect-timeout 15 --max-time 300 -o "$F" "https://github.com/$REPO/raw/main/dist/cosmic-greeter-mac"
+      curl -fsL --retry 3 --connect-timeout 15 --max-time 30 "https://github.com/$REPO/raw/main/dist/cosmic-greeter-mac.sha256" | awk '{print $1"  '"$F"'"}' | sha256sum -c --quiet \
         || { echo "checksum mismatch, aborting"; exit 1; }
     fi
     file "$F" | grep -q 'ELF 64-bit' || { echo "$F is not a linux binary"; exit 1; }

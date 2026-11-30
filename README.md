@@ -21,6 +21,8 @@ Undo with `./lockscreen-mac revert`. The installer uses `dpkg-divert`, so a Pop!
 
 Only the lock screen (`src/locker.rs`) changes. The login greeter is untouched.
 
+The prebuilt binary lives in `dist/` with its SHA-256; the installer verifies it.
+
 ## Build from source
 
 ```sh

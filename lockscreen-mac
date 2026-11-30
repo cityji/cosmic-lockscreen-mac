@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lockscreen-mac install [file]  - install the macOS-style COSMIC lock screen
-#                                  (downloads the release binary if no file is given)
+#                                  (downloads dist/cosmic-greeter-mac if no file is given)
 # lockscreen-mac revert          - restore the stock lock screen
 # Uses dpkg-divert, so apt updates put the stock binary aside instead of overwriting this one.
 set -e
@@ -13,8 +13,8 @@ case "${1:-}" in
     F="${2:-}"
     if [ -z "$F" ]; then
       F=$(mktemp -d)/cosmic-greeter-mac
-      curl -fL -o "$F" "https://github.com/$REPO/releases/latest/download/cosmic-greeter-mac"
-      curl -fsL "https://github.com/$REPO/releases/latest/download/cosmic-greeter-mac.sha256" | awk '{print $1"  '"$F"'"}' | sha256sum -c --quiet \
+      curl -fL -o "$F" "https://github.com/$REPO/raw/main/dist/cosmic-greeter-mac"
+      curl -fsL "https://github.com/$REPO/raw/main/dist/cosmic-greeter-mac.sha256" | awk '{print $1"  '"$F"'"}' | sha256sum -c --quiet \
         || { echo "checksum mismatch, aborting"; exit 1; }
     fi
     file "$F" | grep -q 'ELF 64-bit' || { echo "$F is not a linux binary"; exit 1; }

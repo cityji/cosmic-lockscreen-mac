@@ -2,7 +2,7 @@
 
 A macOS-style lock screen for the COSMIC desktop (Pop!_OS 24.04).
 
-- Full-screen wallpaper with a soft scrim, big centred clock and date
+- Full-screen wallpaper, no panel or box: just a big centred clock and date
 - Round avatar and name at the bottom, nothing else
 - **No password box until you type.** The field is focused but invisible; the first keystroke reveals a frosted pill, clearing it hides it again
 - One quiet status line: spinner, wrong password, or Caps Lock

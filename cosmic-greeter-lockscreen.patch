@@ -1,8 +1,17 @@
 diff --git a/src/locker.rs b/src/locker.rs
-index 23f538c..d3ec5e2 100644
+index 23f538c..d62ec8b 100644
 --- a/src/locker.rs
 +++ b/src/locker.rs
-@@ -326,344 +326,353 @@ pub struct App {
+@@ -35,7 +35,7 @@ use tracing_subscriber::{EnvFilter, fmt};
+ use wayland_client::Proxy;
+ use wayland_client::protocol::wl_output::WlOutput;
+ 
+-use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT, MAX_WIDTH};
++use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT};
+ use crate::fl;
+ 
+ /// Minimum time duration of a PAM attempt.
+@@ -326,344 +326,349 @@ pub struct App {
      authenticating: bool,
  }
  
@@ -663,15 +672,52 @@ index 23f538c..d3ec5e2 100644
 -        .align_x(Alignment::Center)
 -        .class(cosmic::theme::Container::Transparent)
 -        .into()
-+        // Gentle scrim so white text stays legible on bright wallpapers.
 +        widget::container(content)
 +            .width(Length::Fill)
 +            .height(Length::Fill)
-+            .class(theme::Container::custom(|_| widget::container::Style {
-+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.22))),
-+                ..Default::default()
-+            }))
++            .class(cosmic::theme::Container::Transparent)
 +            .into()
      }
  }
  
+@@ -811,17 +816,10 @@ impl cosmic::Application for App {
+                         let unwrapped_size = size
+                             .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
+                             .unwrap_or((1920, 1080));
+-                        let (loc, sub_size) = if unwrapped_size.0 as f32 > MAX_WIDTH {
+-                            (
+-                                Point::new(unwrapped_size.0 as f32 / 2. - 400., 32.),
+-                                Size::new(MAX_WIDTH, unwrapped_size.1 as f32 - 32.),
+-                            )
+-                        } else {
+-                            (
+-                                Point::new(0., 32.),
+-                                Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32 - 32.),
+-                            )
+-                        };
++                        let (loc, sub_size) = (
++                            Point::new(0., 0.),
++                            Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
++                        );
+                         self.common.window_size.insert(
+                             surface_id,
+                             Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
+@@ -892,14 +890,10 @@ impl cosmic::Application for App {
+                         let unwrapped_size = size
+                             .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
+                             .unwrap_or((1920, 1080));
+-                        let (loc, sub_size) = if unwrapped_size.0 as f32 > MAX_WIDTH {
+-                            (
+-                                Point::new(unwrapped_size.0 as f32 / 2. - 400., 32.),
+-                                Size::new(MAX_WIDTH, unwrapped_size.1 as f32 - 32.),
+-                            )
+-                        } else {
+-                            (Point::ORIGIN, Size::new(1920., 1080.))
+-                        };
++                        let (loc, sub_size) = (
++                            Point::new(0., 0.),
++                            Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
++                        );
+                         self.common
+                             .subsurface_rects
+                             .insert(output.clone(), Rectangle::new(loc, sub_size));

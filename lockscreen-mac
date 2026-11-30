@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# lockscreen-mac install [file]  - install the macOS-style COSMIC lock screen
+#                                  (downloads the release binary if no file is given)
+# lockscreen-mac revert          - restore the stock lock screen
+# Uses dpkg-divert, so apt updates put the stock binary aside instead of overwriting this one.
+set -e
+REPO=cityji/cosmic-lockscreen-mac
+BIN=/usr/bin/cosmic-greeter; STOCK=/usr/bin/cosmic-greeter.distrib
+restart(){ pkill -u "$USER" -x cosmic-greeter || true; sleep 2
+  pgrep -u "$USER" -x cosmic-greeter >/dev/null && echo "lock screen process running" || echo "WARNING: lock screen not respawned yet"; }
+case "${1:-}" in
+  install)
+    F="${2:-}"
+    if [ -z "$F" ]; then
+      F=$(mktemp -d)/cosmic-greeter-mac
+      curl -fL -o "$F" "https://github.com/$REPO/releases/latest/download/cosmic-greeter-mac"
+      curl -fsL "https://github.com/$REPO/releases/latest/download/cosmic-greeter-mac.sha256" | awk '{print $1"  '"$F"'"}' | sha256sum -c --quiet \
+        || { echo "checksum mismatch, aborting"; exit 1; }
+    fi
+    file "$F" | grep -q 'ELF 64-bit' || { echo "$F is not a linux binary"; exit 1; }
+    dpkg-divert --list "$BIN" | grep -q distrib || sudo dpkg-divert --local --rename --divert "$STOCK" --add "$BIN"
+    sudo install -m0755 "$F" "$BIN"; restart; echo "installed. Undo: lockscreen-mac revert";;
+  revert)
+    dpkg-divert --list "$BIN" | grep -q distrib || { echo "not installed"; exit 0; }
+    sudo rm -f "$BIN"; sudo dpkg-divert --local --rename --divert "$STOCK" --remove "$BIN"; restart; echo "stock lock screen restored";;
+  *) sed -n 2,5p "$0" | sed 's/^# \{0,1\}//';;
+esac

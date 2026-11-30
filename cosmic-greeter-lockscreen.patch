@@ -1,0 +1,677 @@
+diff --git a/src/locker.rs b/src/locker.rs
+index 23f538c..d3ec5e2 100644
+--- a/src/locker.rs
++++ b/src/locker.rs
+@@ -326,344 +326,353 @@ pub struct App {
+     authenticating: bool,
+ }
+ 
+-impl App {
+-    fn menu(&self, surface_id: SurfaceId) -> Element<'_, Message> {
+-        let window_width = self
+-            .common
+-            .window_size
+-            .get(&surface_id)
+-            .map(|s| s.width)
+-            .unwrap_or(MAX_WIDTH);
+-        let menu_width = if window_width > MAX_WIDTH {
+-            MAX_WIDTH
+-        } else {
+-            window_width
+-        };
+-        let left_element = {
+-            let military_time = self.flags.user_data.time_applet_config.military_time;
+-            let date_time_column = self.common.time.date_time_widget(military_time);
+-
+-            let mut status_row = widget::row::with_capacity(2).padding(16.0).spacing(12.0);
++/// Text-input appearance for the password pill. When `visible` is false the
++/// field is fully transparent (including the caret) but stays focused, so
++/// typing works immediately and the pill appears with the first keystroke.
++fn pill_style(visible: bool) -> cosmic::theme::TextInput {
++    use cosmic::iced::Color;
++    use cosmic::widget::text_input::Appearance;
++    let make = move |_: &cosmic::Theme| -> Appearance {
++        let c = |a: f32| Color::from_rgba(1.0, 1.0, 1.0, if visible { a } else { 0.0 });
++        Appearance {
++            background: Background::Color(if visible {
++                Color::from_rgba(1.0, 1.0, 1.0, 0.20)
++            } else {
++                Color::TRANSPARENT
++            }),
++            border_radius: 20.0.into(),
++            border_offset: None,
++            border_width: if visible { 1.0 } else { 0.0 },
++            border_color: c(0.28),
++            label_color: Color::TRANSPARENT,
++            placeholder_color: c(0.62),
++            selected_text_color: c(1.0),
++            icon_color: Some(c(0.9)),
++            text_color: Some(c(1.0)),
++            selected_fill: c(0.35),
++        }
++    };
++    cosmic::theme::TextInput::Custom {
++        active: Box::new(make),
++        error: Box::new(make),
++        hovered: Box::new(make),
++        focused: Box::new(make),
++        disabled: Box::new(make),
++    }
++}
+ 
+-            if let Some(network_icon) = self.common.network_icon_opt.as_ref() {
+-                status_row = status_row.push(network_icon.clone());
+-            }
++/// macOS-style time: drop the AM/PM marker in 12-hour mode.
++fn clock_text(t: String, military_time: bool) -> String {
++    if military_time {
++        return t;
++    }
++    let trimmed = t.trim_end();
++    let lower = trimmed.to_lowercase();
++    for suffix in ["a.m.", "p.m.", "am", "pm"] {
++        if lower.ends_with(suffix) {
++            return trimmed[..trimmed.len() - suffix.len()]
++                .trim_end()
++                .to_string();
++        }
++    }
++    t
++}
+ 
+-            if let Some((power_icon, power_percent)) = &self.common.power_info_opt {
+-                status_row = status_row.push(
+-                    iced::widget::row![
+-                        power_icon.clone(),
+-                        widget::text(format!("{:.0}%", power_percent)),
+-                    ]
+-                    .align_y(Alignment::Center),
+-                );
+-            }
++impl App {
++    fn menu(&self, surface_id: SurfaceId) -> Element<'_, Message> {
++        use cosmic::iced::Color;
++        let white = |a: f32| Color::from_rgba(1.0, 1.0, 1.0, a);
++        let military_time = self.flags.user_data.time_applet_config.military_time;
++
++        // ---------- top right: network + battery ----------
++        let mut status_row = widget::row::with_capacity(2)
++            .spacing(14.0)
++            .align_y(Alignment::Center);
++        if let Some(network_icon) = self.common.network_icon_opt.as_ref() {
++            status_row = status_row.push(network_icon.clone());
++        }
++        if let Some((power_icon, power_percent)) = &self.common.power_info_opt {
++            status_row = status_row.push(
++                iced::widget::row![
++                    widget::text(format!("{:.0}%", power_percent))
++                        .size(13.0)
++                        .class(theme::Text::Color(white(0.85))),
++                    power_icon.clone(),
++                ]
++                .spacing(6.0)
++                .align_y(Alignment::Center),
++            );
++        }
+ 
+-            //TODO: move code for custom dropdowns to libcosmic
+-            let menu_checklist = |label, value, message| {
++        // ---------- centre top: date + big clock ----------
++        let clock = widget::column::with_capacity(2)
++            .push(
++                widget::text(self.common.time.format_date())
++                    .size(22.0)
++                    .font(cosmic::font::semibold())
++                    .class(theme::Text::Color(white(0.86))),
++            )
++            .push(
++                widget::text(clock_text(
++                    self.common.time.format_time(military_time),
++                    military_time,
++                ))
++                .size(136.0)
++                .font(cosmic::font::bold())
++                .class(theme::Text::Color(white(0.94))),
++            )
++            .align_x(Alignment::Center);
++
++        // ---------- bottom right: keyboard / layout / suspend ----------
++        let menu_checklist = |label, value, message| {
++            Element::from(
++                widget::menu::menu_button(vec![
++                    if value {
++                        widget::icon::from_name("object-select-symbolic")
++                            .size(16)
++                            .icon()
++                            .width(Length::Fixed(16.0))
++                            .into()
++                    } else {
++                        widget::space::horizontal()
++                            .width(Length::Fixed(17.0))
++                            .into()
++                    },
++                    widget::space::horizontal().width(Length::Fixed(8.0)).into(),
++                    widget::text(label)
++                        .align_x(iced::alignment::Horizontal::Left)
++                        .into(),
++                ])
++                .on_press(message),
++            )
++        };
++        let dropdown_menu = |items: Vec<_>| {
++            let item_cnt = items.len();
++            let items = widget::menu::menu_column::MenuColumn::with_children(items);
++            let items = if item_cnt > 7 {
+                 Element::from(
+-                    widget::menu::menu_button(vec![
+-                        if value {
+-                            widget::icon::from_name("object-select-symbolic")
+-                                .size(16)
+-                                .icon()
+-                                .width(Length::Fixed(16.0))
+-                                .into()
+-                        } else {
+-                            widget::space::horizontal()
+-                                .width(Length::Fixed(17.0))
+-                                .into()
+-                        },
+-                        widget::space::horizontal().width(Length::Fixed(8.0)).into(),
+-                        widget::text(label)
+-                            .align_x(iced::alignment::Horizontal::Left)
+-                            .into(),
+-                    ])
+-                    .on_press(message),
++                    widget::scrollable(items).height(Length::Fixed(DEFAULT_MENU_ITEM_HEIGHT * 7.)),
+                 )
++            } else {
++                Element::from(items)
+             };
+-            let dropdown_menu = |items: Vec<_>| {
+-                let item_cnt = items.len();
+-
+-                let items = widget::menu::menu_column::MenuColumn::with_children(items);
+-                let items = if item_cnt > 7 {
+-                    Element::from(
+-                        widget::scrollable(items)
+-                            .height(Length::Fixed(DEFAULT_MENU_ITEM_HEIGHT * 7.)),
+-                    )
+-                } else {
+-                    Element::from(items)
+-                };
+-
+-                let menu: widget::Container<'_, Message, cosmic::prelude::Theme> =
+-                    widget::container(items)
+-                        .padding(1)
+-                        //TODO: move style to libcosmic
+-                        .class(theme::Container::custom(|theme| {
+-                            let cosmic = theme.cosmic();
+-                            let component = &cosmic.background(theme.transparent).component;
+-                            widget::container::Style {
+-                                icon_color: Some(component.on.into()),
+-                                text_color: Some(component.on.into()),
+-                                background: Some(Background::Color(component.base.into())),
+-                                border: Border {
+-                                    radius: 8.0.into(),
+-                                    width: 1.0,
+-                                    color: component.divider.into(),
+-                                },
+-                                ..Default::default()
+-                            }
+-                        }))
+-                        .width(Length::Fixed(240.0));
+-
+-                if let Some(t) = self.common.rectangle_tracker.as_ref() {
+-                    Element::from(t.container((surface_id, true), menu))
+-                } else {
+-                    menu.into()
+-                }
+-            };
+-
+-            let mut input_button = widget::popover(
+-                widget::container(
+-                    widget::button::custom(
+-                        widget::text(
+-                            self.common
+-                                .active_layouts
+-                                .get(self.common.current_keyboard_layout)
+-                                .map(|x| x.name())
+-                                .unwrap_or_default(),
+-                        )
+-                        .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+-                        .height(16)
+-                        .center(),
++            let menu: widget::Container<'_, Message, cosmic::prelude::Theme> =
++                widget::container(items)
++                    .padding(1)
++                    .class(theme::Container::custom(|theme| {
++                        let cosmic = theme.cosmic();
++                        let component = &cosmic.background(theme.transparent).component;
++                        widget::container::Style {
++                            icon_color: Some(component.on.into()),
++                            text_color: Some(component.on.into()),
++                            background: Some(Background::Color(component.base.into())),
++                            border: Border {
++                                radius: 12.0.into(),
++                                width: 1.0,
++                                color: component.divider.into(),
++                            },
++                            ..Default::default()
++                        }
++                    }))
++                    .width(Length::Fixed(240.0));
++            Element::from(menu)
++        };
++        let mut input_button = widget::popover(
++            widget::container(
++                widget::button::custom(
++                    widget::text(
++                        self.common
++                            .active_layouts
++                            .get(self.common.current_keyboard_layout)
++                            .map(|x| x.name())
++                            .unwrap_or_default(),
+                     )
+-                    .padding(12.0)
+-                    .on_press(Message::DropdownToggle(Dropdown::Keyboard)),
++                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
++                    .height(16)
++                    .center(),
+                 )
+-                .max_width(80),
++                .padding(10.0)
++                .on_press(Message::DropdownToggle(Dropdown::Keyboard)),
+             )
+-            .position(widget::popover::Position::Bottom);
+-            if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
+-                let mut items = Vec::with_capacity(self.common.active_layouts.len());
+-                for (i, layout) in self.common.active_layouts.iter().enumerate() {
+-                    items.push(menu_checklist(
+-                        &layout.description,
+-                        i == self.common.current_keyboard_layout,
+-                        Message::KeyboardLayout(i),
+-                    ));
+-                }
+-                input_button = input_button.popup(dropdown_menu(items));
+-            }
+-
+-            //TODO: implement these buttons
+-            let mut button_row = iced::widget::row![
+-                /*TODO: greeter accessibility options
+-                widget::button::custom(widget::icon::from_name(
+-                    "applications-accessibility-symbolic"
+-                ))
+-                .padding(12.0)
+-                .on_press(Message::None),
+-                */
+-                widget::tooltip(
+-                    widget::button::custom(widget::icon::from_name("input-keyboard-symbolic"))
+-                        .padding(12.0)
+-                        .on_press(Message::Common(common::Message::OnScreenKeyboard)),
+-                    widget::text(fl!("on-screen-keyboard")),
+-                    widget::tooltip::Position::Top,
+-                ),
+-                widget::tooltip(
+-                    input_button,
+-                    widget::text(fl!("keyboard-layout")),
+-                    widget::tooltip::Position::Top
+-                ),
+-            ];
+-            if cfg!(feature = "logind") && self.flags.logind_available {
+-                button_row = button_row.push(widget::tooltip(
+-                    widget::button::custom(widget::icon::from_name("system-suspend-symbolic"))
+-                        .padding(12.0)
+-                        .on_press(Message::Suspend),
+-                    widget::text(fl!("suspend")),
+-                    widget::tooltip::Position::Top,
++            .max_width(80),
++        )
++        .position(widget::popover::Position::Top);
++        if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
++            let mut items = Vec::with_capacity(self.common.active_layouts.len());
++            for (i, layout) in self.common.active_layouts.iter().enumerate() {
++                items.push(menu_checklist(
++                    &layout.description,
++                    i == self.common.current_keyboard_layout,
++                    Message::KeyboardLayout(i),
+                 ));
+             }
+-            let button_row = button_row.padding([16.0, 0.0, 0.0, 0.0]).spacing(8.0);
+-
+-            widget::container(iced::widget::column![
+-                date_time_column,
+-                widget::divider::horizontal::default().width(Length::Fixed(menu_width / 2. - 16.)),
+-                status_row,
+-                widget::divider::horizontal::default().width(Length::Fixed(menu_width / 2. - 16.)),
+-                button_row,
+-            ])
+-            .align_x(Alignment::Start)
++            input_button = input_button.popup(dropdown_menu(items));
++        }
++        let mut button_row = iced::widget::row![
++            widget::tooltip(
++                widget::button::custom(widget::icon::from_name("input-keyboard-symbolic"))
++                    .padding(10.0)
++                    .on_press(Message::Common(common::Message::OnScreenKeyboard)),
++                widget::text(fl!("on-screen-keyboard")),
++                widget::tooltip::Position::Top,
++            ),
++            widget::tooltip(
++                input_button,
++                widget::text(fl!("keyboard-layout")),
++                widget::tooltip::Position::Top
++            ),
++        ];
++        if cfg!(feature = "logind") && self.flags.logind_available {
++            button_row = button_row.push(widget::tooltip(
++                widget::button::custom(widget::icon::from_name("system-suspend-symbolic"))
++                    .padding(10.0)
++                    .on_press(Message::Suspend),
++                widget::text(fl!("suspend")),
++                widget::tooltip::Position::Top,
++            ));
++        }
++        let button_row = button_row.spacing(4.0).align_y(Alignment::Center);
++
++        // ---------- bottom centre: avatar, name, password ----------
++        const AVATAR: f32 = 76.0;
++        let avatar: Element<'_, Message> = if let Some(icon_handle) = &self.flags.user_icon {
++            widget::image(icon_handle)
++                .width(Length::Fixed(AVATAR))
++                .height(Length::Fixed(AVATAR))
++                .content_fit(iced::ContentFit::Cover)
++                .border_radius(AVATAR / 2.0)
++                .into()
++        } else {
++            widget::container(widget::icon::from_name("avatar-default-symbolic").size(40))
++                .width(Length::Fixed(AVATAR))
++                .height(Length::Fixed(AVATAR))
++                .align_x(Alignment::Center)
++                .align_y(Alignment::Center)
++                .class(theme::Container::custom(|_| widget::container::Style {
++                    background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.18))),
++                    border: Border {
++                        radius: (AVATAR / 2.0).into(),
++                        ..Default::default()
++                    },
++                    ..Default::default()
++                }))
++                .into()
+         };
++        let name = widget::text(&self.flags.user_data.full_name)
++            .size(16.0)
++            .font(cosmic::font::semibold())
++            .class(theme::Text::Color(white(0.96)));
++
++        let typing = matches!(&self.common.prompt_opt, Some((_, _, Some(v))) if !v.is_empty());
++        let show_pill = typing || self.authenticating;
++
++        let mut user_block = widget::column::with_capacity(4)
++            .spacing(10.0)
++            .align_x(Alignment::Center)
++            .push(avatar)
++            .push(name);
++
++        // Password field: always present and focused, invisible until you type.
++        let pill: Element<'_, Message> = match &self.common.prompt_opt {
++            Some((prompt, secret, Some(value))) => {
++                let text_input_id = self
++                    .common
++                    .surface_names
++                    .get(&surface_id)
++                    .and_then(|id| self.common.text_input_ids.get(id))
++                    .cloned()
++                    .unwrap_or_else(|| cosmic::widget::Id::new("text_input"));
++                let mut input = widget::text_input(
++                    if show_pill { "Enter Password" } else { "" },
++                    value.as_str(),
++                )
++                .id(text_input_id)
++                .width(Length::Fixed(250.0))
++                .padding([9.0, 18.0])
++                .size(15.0)
++                .style(pill_style(show_pill));
++                if !self.authenticating {
++                    input = input
++                        .on_input(|input| {
++                            common::Message::Prompt(prompt.clone(), *secret, Some(input)).into()
++                        })
++                        .on_submit(Message::Submit);
++                }
++                if *secret {
++                    input = input.password();
++                }
++                input.into()
++            }
++            Some((prompt, _, None)) => widget::text(prompt.clone())
++                .size(14.0)
++                .class(theme::Text::Color(white(0.8)))
++                .into(),
++            None => widget::space::vertical().height(Length::Fixed(38.0)).into(),
++        };
++        user_block = user_block.push(
++            widget::container(pill)
++                .height(Length::Fixed(40.0))
++                .align_y(Alignment::Center),
++        );
+ 
+-        let right_element = {
+-            let mut column = widget::column::with_capacity(5)
+-                .spacing(12.0)
+-                .max_width(280.0);
+-
+-            let military_time = self.flags.user_data.time_applet_config.military_time;
+-            let space_height = match military_time {
+-                true => 63.0,
+-                false => 10.0,
+-            };
++        // One quiet status line: spinner, error, or caps lock.
++        let status_line: Element<'_, Message> = if self.authenticating {
++            widget::indeterminate_circular().size(16.0).into()
++        } else if let Some(error) = &self.common.error_opt {
++            widget::text(error.clone())
++                .size(13.0)
++                .class(theme::Text::Color(Color::from_rgb(1.0, 0.62, 0.62)))
++                .into()
++        } else if self.common.caps_lock && typing {
++            widget::text(fl!("caps-lock"))
++                .size(13.0)
++                .class(theme::Text::Color(white(0.75)))
++                .into()
++        } else {
++            widget::space::vertical().height(Length::Fixed(18.0)).into()
++        };
++        user_block = user_block.push(
++            widget::container(status_line)
++                .height(Length::Fixed(22.0))
++                .align_y(Alignment::Center),
++        );
+ 
+-            // Add top spacing for better visual appearance
+-            // Bottom of the password text input field should align with bottom of time widget
+-            column = column.push(widget::space::vertical().height(Length::Fixed(space_height)));
+-
+-            // Display user icon or empty transparent box
+-            if let Some(icon_handle) = &self.flags.user_icon {
+-                column = column.push(
+-                    widget::container(
+-                        widget::image(icon_handle)
+-                            .width(Length::Fixed(78.0))
+-                            .height(Length::Fixed(78.0))
+-                            .content_fit(iced::ContentFit::Fill),
+-                    )
+-                    .padding(0.0)
++        // ---------- compose ----------
++        let content = widget::column::with_capacity(5)
++            .push(
++                widget::row::with_capacity(2)
++                    .push(widget::space::horizontal().width(Length::Fill))
++                    .push(status_row)
++                    .padding([18.0, 28.0, 0.0, 28.0]),
++            )
++            .push(
++                widget::container(clock)
+                     .width(Length::Fill)
+-                    .height(Length::Fixed(78.0))
+-                    .align_x(Alignment::Center),
+-                );
+-            } else {
+-                // Empty transparent box for users without icons
+-                column = column.push(
+-                    widget::container(widget::space::horizontal().width(Length::Fixed(78.0)))
+-                        .padding(0.0)
+-                        .width(Length::Fill)
+-                        .height(Length::Fixed(78.0))
+-                        .align_x(Alignment::Center),
+-                );
+-            }
+-
+-            column = column.push(
+-                widget::container(widget::text::title4(&self.flags.user_data.full_name))
++                    .align_x(Alignment::Center)
++                    .padding([28.0, 0.0, 0.0, 0.0]),
++            )
++            .push(widget::space::vertical().height(Length::Fill))
++            .push(
++                widget::container(user_block)
+                     .width(Length::Fill)
+                     .align_x(Alignment::Center),
++            )
++            .push(
++                widget::row::with_capacity(2)
++                    .push(widget::space::horizontal().width(Length::Fill))
++                    .push(button_row)
++                    .padding([8.0, 20.0, 16.0, 20.0]),
+             );
+ 
+-            if let Some((prompt, secret, value_opt)) = &self.common.prompt_opt {
+-                match value_opt {
+-                    Some(value) => {
+-                        let text_input_id = self
+-                            .common
+-                            .surface_names
+-                            .get(&surface_id)
+-                            .and_then(|id| self.common.text_input_ids.get(id))
+-                            .cloned()
+-                            .unwrap_or_else(|| cosmic::widget::Id::new("text_input"));
+-
+-                        let mut text_input = widget::secure_input(
+-                            prompt.clone(),
+-                            value.as_str(),
+-                            Some(
+-                                common::Message::Prompt(
+-                                    prompt.clone(),
+-                                    !*secret,
+-                                    Some(value.clone()),
+-                                )
+-                                .into(),
+-                            ),
+-                            *secret,
+-                        )
+-                        .id(text_input_id);
+-
+-                        // Don't allow input when authenticating
+-                        if !self.authenticating {
+-                            text_input = text_input
+-                                .on_input(|input| {
+-                                    common::Message::Prompt(prompt.clone(), *secret, Some(input))
+-                                        .into()
+-                                })
+-                                .on_submit(Message::Submit);
+-                        }
+-
+-                        if *secret {
+-                            text_input = text_input.password()
+-                        }
+-
+-                        column = column.push(text_input);
+-
+-                        if self.common.caps_lock && !self.authenticating {
+-                            column = column.push(widget::text(fl!("caps-lock")));
+-                        } else if self.common.error_opt.is_none() {
+-                            column = column.push(widget::text(""));
+-                        }
+-                    }
+-                    None => {
+-                        column = column.push(widget::text(prompt));
+-                    }
+-                }
+-            }
+-
+-            // Show either authenticating message or error message in the same location
+-            if self.authenticating {
+-                column = column.push(
+-                    widget::container(
+-                        widget::row::with_capacity(2)
+-                            .spacing(8.0)
+-                            .align_y(Alignment::Center)
+-                            .push(widget::indeterminate_circular().size(16.0))
+-                            .push(widget::text(fl!("authenticating"))),
+-                    )
+-                    .width(Length::Fill)
+-                    .align_x(Alignment::Center),
+-                );
+-            } else if let Some(error) = &self.common.error_opt {
+-                column = column.push(
+-                    widget::text(error)
+-                        .class(theme::Text::Color(iced::Color::from_rgb(1.0, 0.0, 0.0))),
+-                );
+-                if !self.common.caps_lock {
+-                    column = column.push(widget::text(""));
+-                }
+-            } else {
+-                column = column.push(widget::text(""));
+-            }
+-
+-            widget::container(column)
+-                .align_x(Alignment::Center)
+-                .width(Length::Fill)
+-        };
+-        let menu = widget::layer_container(
+-            iced::widget::row![left_element, right_element].align_y(Alignment::Start),
+-        )
+-        .layer(cosmic::cosmic_theme::Layer::Background)
+-        .padding(16)
+-        .class(cosmic::theme::Container::Custom(Box::new(
+-            |theme: &cosmic::Theme| {
+-                // Use background appearance as the base
+-                let mut appearance =
+-                    widget::container::Catalog::style(theme, &cosmic::theme::Container::Background);
+-                let c: iced::Color = theme.cosmic().background(theme.transparent).base.into();
+-                appearance.background = Some(iced::Background::Color(c));
+-                appearance.border = iced::Border::default().rounded(16.0);
+-                appearance
+-            },
+-        )))
+-        .width(Length::Fill)
+-        .height(Length::Shrink);
+-        let menu = if let Some(t) = self.common.rectangle_tracker.as_ref() {
+-            Element::from(t.container((surface_id, false), menu))
+-        } else {
+-            menu.into()
+-        };
+-        widget::container(widget::column::with_children(vec![
+-            widget::space::vertical()
+-                .height(Length::FillPortion(1))
+-                .into(),
+-            menu,
+-            widget::space::vertical()
+-                .height(Length::FillPortion(4))
+-                .into(),
+-        ]))
+-        .width(Length::Fill)
+-        .height(Length::Fill)
+-        .align_x(Alignment::Center)
+-        .class(cosmic::theme::Container::Transparent)
+-        .into()
++        // Gentle scrim so white text stays legible on bright wallpapers.
++        widget::container(content)
++            .width(Length::Fill)
++            .height(Length::Fill)
++            .class(theme::Container::custom(|_| widget::container::Style {
++                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.22))),
++                ..Default::default()
++            }))
++            .into()
+     }
+ }
+ 
